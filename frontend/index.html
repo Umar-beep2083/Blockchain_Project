@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Medicine Authenticity Tracker</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/ethers/6.7.0/ethers.umd.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Arial, sans-serif; background: #f0f4f8; color: #222; }
+    header {
+      background: #1a237e; color: white; padding: 20px 40px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    header h1 { font-size: 20px; }
+    #connectBtn {
+      background: white; color: #1a237e; border: none;
+      padding: 8px 18px; border-radius: 4px; cursor: pointer; font-weight: bold;
+    }
+    #walletInfo { color: #90caf9; font-size: 13px; margin-top: 6px; }
+    .container { max-width: 900px; margin: 40px auto; padding: 0 20px; }
+    .tabs { display: flex; gap: 12px; margin-bottom: 24px; }
+    .tab {
+      padding: 10px 28px; border: 2px solid #1a237e; border-radius: 4px;
+      cursor: pointer; font-weight: bold; background: white; color: #1a237e;
+    }
+    .tab.active { background: #1a237e; color: white; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card {
+      background: white; border-radius: 8px; padding: 32px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    .card h2 { margin-bottom: 20px; color: #1a237e; font-size: 18px; }
+    label { display: block; margin-bottom: 4px; font-size: 13px; color: #555; font-weight: bold; }
+    input {
+      width: 100%; padding: 10px 14px; margin-bottom: 16px;
+      border: 1px solid #ddd; border-radius: 4px; font-size: 14px;
+    }
+    button.primary {
+      background: #1a237e; color: white; border: none;
+      padding: 12px 32px; border-radius: 4px; cursor: pointer;
+      font-size: 15px; font-weight: bold; width: 100%;
+    }
+    button.primary:hover { background: #283593; }
+    button.primary:disabled { background: #aaa; cursor: not-allowed; }
+    .result {
+      margin-top: 24px; padding: 20px; border-radius: 6px;
+      display: none; font-size: 14px; line-height: 1.8;
+    }
+    .result.success { background: #e8f5e9; border: 1px solid #4caf50; }
+    .result.error { background: #ffebee; border: 1px solid #f44336; }
+    .result.warning { background: #fff3e0; border: 1px solid #ff9800; }
+    .status-badge {
+      display: inline-block; padding: 4px 14px; border-radius: 20px;
+      font-weight: bold; font-size: 13px; margin-bottom: 12px;
+    }
+    .badge-ok { background: #4caf50; color: white; }
+    .badge-expired { background: #f44336; color: white; }
+    .badge-recalled { background: #ff9800; color: white; }
+    #txLink { color: #1a237e; word-break: break-all; }
+    .info-row { display: flex; justify-content: space-between; padding: 6px 0;
+      border-bottom: 1px solid #f0f0f0; }
+    .info-row:last-child { border-bottom: none; }
+    .info-label { color: #888; }
+    .info-val { font-weight: bold; }
+    #loading { display: none; color: #1a237e; margin-top: 12px; font-style: italic; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>&#x26D3;&#xFE0F; Medicine Authenticity Tracker</h1>
+    <div id="walletInfo">Not connected</div>
+  </div>
+  <button id="connectBtn" onclick="connectWallet()">Connect MetaMask</button>
+</header>
+
+<div class="container">
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('register', event)">Register Medicine</div>
+    <div class="tab" onclick="switchTab('verify', event)">Verify Medicine</div>
+  </div>
+
+  <!-- REGISTER PANEL -->
+  <div id="panel-register" class="panel active">
+    <div class="card">
+      <h2>Register Medicine Batch</h2>
+      <label>Medicine Name</label>
+      <input type="text" id="medName" placeholder="e.g. Panadol 500mg" />
+      <label>Manufacturer</label>
+      <input type="text" id="medMfr" placeholder="e.g. GSK Pakistan" />
+      <label>Batch Number</label>
+      <input type="text" id="medBatch" placeholder="e.g. BATCH-2024-001" />
+      <label>Manufacture Date</label>
+      <input type="date" id="medMfgDate" />
+      <label>Expiry Date</label>
+      <input type="date" id="medExpiry" />
+      <button class="primary" onclick="registerMedicine()" id="regBtn">Register on Blockchain</button>
+      <div id="loading">&#x23F3; Waiting for transaction confirmation...</div>
+      <div id="regResult" class="result"></div>
+    </div>
+  </div>
+
+  <!-- VERIFY PANEL -->
+  <div id="panel-verify" class="panel">
+    <div class="card">
+      <h2>Verify Medicine Batch</h2>
+      <label>Enter Batch Number</label>
+      <input type="text" id="verifyBatch" placeholder="e.g. BATCH-2024-001" />
+      <button class="primary" onclick="verifyMedicine()">Verify on Blockchain</button>
+      <div id="verifyResult" class="result"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // ============================================================
+  // PASTE YOUR DEPLOYED CONTRACT ADDRESS HERE AFTER DEPLOYMENT
+  // ============================================================
+  const CONTRACT_ADDRESS = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+
+  const ABI = [
+    "function addMedicine(string,string,string,uint256,uint256) public",
+    "function getMedicine(string) public view returns (string,string,uint256,uint256,address,bool)",
+    "function isExpired(string) public view returns (bool)",
+    "function isAuthentic(string) public view returns (bool)",
+    "function recallBatch(string) public",
+    "function getTotalBatches() public view returns (uint256)"
+  ];
+
+  let provider, signer, contract;
+
+  async function connectWallet() {
+    if (!window.ethereum) {
+      alert("MetaMask not found! Please install MetaMask.");
+      return;
+    }
+    try {
+      await window.ethereum.request({ method: "eth_requestAccounts" });
+      provider = new ethers.BrowserProvider(window.ethereum);
+      signer = await provider.getSigner();
+      contract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
+
+      const address = await signer.getAddress();
+      const short = address.slice(0, 6) + "..." + address.slice(-4);
+      document.getElementById("walletInfo").textContent = "Connected: " + short;
+      document.getElementById("connectBtn").textContent = "Connected ✓";
+      document.getElementById("connectBtn").disabled = true;
+    } catch (err) {
+      alert("Connection failed: " + err.message);
+    }
+  }
+
+  async function registerMedicine() {
+    if (!contract) { alert("Connect MetaMask first!"); return; }
+
+    const name = document.getElementById("medName").value.trim();
+    const mfr  = document.getElementById("medMfr").value.trim();
+    const batch = document.getElementById("medBatch").value.trim();
+    const mfgDate = document.getElementById("medMfgDate").value;
+    const expiry = document.getElementById("medExpiry").value;
+
+    if (!name || !mfr || !batch || !mfgDate || !expiry) {
+      alert("Fill all fields!"); return;
+    }
+
+    const mfgTimestamp = Math.floor(new Date(mfgDate).getTime() / 1000);
+    const expTimestamp = Math.floor(new Date(expiry).getTime() / 1000);
+
+    const btn = document.getElementById("regBtn");
+    const loading = document.getElementById("loading");
+    const result = document.getElementById("regResult");
+
+    btn.disabled = true;
+    loading.style.display = "block";
+    result.style.display = "none";
+
+    try {
+      const tx = await contract.addMedicine(name, mfr, batch, mfgTimestamp, expTimestamp);
+      await tx.wait();
+
+      result.className = "result success";
+      result.innerHTML = `
+        <span class="status-badge badge-ok">&#x2705; REGISTERED ON BLOCKCHAIN</span><br/>
+        <div class="info-row"><span class="info-label">Medicine</span><span class="info-val">${name}</span></div>
+        <div class="info-row"><span class="info-label">Batch No.</span><span class="info-val">${batch}</span></div>
+        <div class="info-row"><span class="info-label">Expiry</span><span class="info-val">${expiry}</span></div>
+        <div class="info-row"><span class="info-label">Tx Hash</span><span class="info-val"><a id="txLink" href="https://sepolia.etherscan.io/tx/${tx.hash}" target="_blank">${tx.hash.slice(0,20)}...</a></span></div>
+      `;
+      result.style.display = "block";
+    } catch (err) {
+      result.className = "result error";
+      result.innerHTML = "&#x274C; Error: " + (err.reason || err.message);
+      result.style.display = "block";
+    } finally {
+      btn.disabled = false;
+      loading.style.display = "none";
+    }
+  }
+
+  async function verifyMedicine() {
+    if (!contract) { alert("Connect MetaMask first!"); return; }
+
+    const batch = document.getElementById("verifyBatch").value.trim();
+    if (!batch) { alert("Enter a batch number!"); return; }
+
+    const result = document.getElementById("verifyResult");
+    result.style.display = "none";
+
+    try {
+      const authentic = await contract.isAuthentic(batch);
+      if (!authentic) {
+        try {
+          const data = await contract.getMedicine(batch);
+          // exists but recalled
+          result.className = "result warning";
+          result.innerHTML = `<span class="status-badge badge-recalled">&#x26A0;&#xFE0F; RECALLED</span><br/>This batch has been recalled. Do not use this medicine.`;
+        } catch {
+          result.className = "result error";
+          result.innerHTML = `<span class="status-badge badge-expired">&#x274C; NOT FOUND</span><br/>This batch number is not registered on the blockchain. Medicine may be counterfeit.`;
+        }
+        result.style.display = "block";
+        return;
+      }
+
+      const expired = await contract.isExpired(batch);
+      const data = await contract.getMedicine(batch);
+      const [name, manufacturer, mfgDate, expDate, registeredBy, recalled] = data;
+
+      const expDateStr = new Date(Number(expDate) * 1000).toLocaleDateString();
+      const mfgDateStr = new Date(Number(mfgDate) * 1000).toLocaleDateString();
+      const daysLeft = Math.ceil((Number(expDate) * 1000 - Date.now()) / 86400000);
+
+      if (expired) {
+        result.className = "result error";
+        result.innerHTML = `
+          <span class="status-badge badge-expired">&#x274C; EXPIRED</span>
+          <div class="info-row"><span class="info-label">Medicine</span><span class="info-val">${name}</span></div>
+          <div class="info-row"><span class="info-label">Manufacturer</span><span class="info-val">${manufacturer}</span></div>
+          <div class="info-row"><span class="info-label">Expiry Date</span><span class="info-val">${expDateStr} (EXPIRED)</span></div>
+          <div class="info-row"><span class="info-label">Registered By</span><span class="info-val">${registeredBy.slice(0,10)}...</span></div>
+        `;
+      } else {
+        result.className = "result success";
+        result.innerHTML = `
+          <span class="status-badge badge-ok">&#x2705; AUTHENTIC &amp; VALID</span>
+          <div class="info-row"><span class="info-label">Medicine</span><span class="info-val">${name}</span></div>
+          <div class="info-row"><span class="info-label">Manufacturer</span><span class="info-val">${manufacturer}</span></div>
+          <div class="info-row"><span class="info-label">Manufacture Date</span><span class="info-val">${mfgDateStr}</span></div>
+          <div class="info-row"><span class="info-label">Expiry Date</span><span class="info-val">${expDateStr} (${daysLeft} days left)</span></div>
+          <div class="info-row"><span class="info-label">Registered By</span><span class="info-val">${registeredBy.slice(0,10)}...</span></div>
+          <div class="info-row"><span class="info-label">Blockchain Verified</span><span class="info-val">&#x2713; Sepolia Testnet</span></div>
+        `;
+      }
+      result.style.display = "block";
+    } catch (err) {
+      result.className = "result error";
+      result.innerHTML = "&#x274C; Batch not found on blockchain. Possible counterfeit.";
+      result.style.display = "block";
+    }
+  }
+
+  function switchTab(tab, event) {
+    document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+    document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+    event.target.classList.add("active");
+    document.getElementById("panel-" + tab).classList.add("active");
+  }
+</script>
+</body>
+</html>
